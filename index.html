@@ -1,0 +1,1952 @@
+<!doctype html>
+<html lang="en" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Concert Management System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&amp;family=DM+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    body {
+      box-sizing: border-box;
+    }
+    * {
+      font-family: 'DM Sans', sans-serif;
+    }
+    .font-display {
+      font-family: 'Space Grotesk', sans-serif;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateX(-20px); }
+      to { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes pulse-live {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.4s ease-out forwards;
+    }
+    .animate-slide-in {
+      animation: slideIn 0.3s ease-out forwards;
+    }
+    .animate-pulse-live {
+      animation: pulse-live 1.5s ease-in-out infinite;
+    }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .gradient-text {
+      background: linear-gradient(135deg, #f472b6, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #ec4899, #8b5cf6);
+      transition: all 0.3s ease;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 40px rgba(236, 72, 153, 0.3);
+    }
+    .concert-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+    }
+    .nav-item {
+      position: relative;
+    }
+    .nav-item::after {
+      content: '';
+      position: absolute;
+      bottom: -4px;
+      left: 0;
+      width: 0;
+      height: 2px;
+      background: linear-gradient(90deg, #ec4899, #8b5cf6);
+      transition: width 0.3s ease;
+    }
+    .nav-item:hover::after,
+    .nav-item.active::after {
+      width: 100%;
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #1a1a2e;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: linear-gradient(180deg, #ec4899, #8b5cf6);
+      border-radius: 4px;
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full bg-[#0f0f1a] text-white overflow-auto">
+  <div id="app" class="h-full w-full"></div>
+  <script>
+    // ==================== STATE MANAGEMENT ====================
+    let state = {
+      currentView: 'landing',
+      currentUser: null,
+      users: [],
+      artists: [],
+      concerts: [],
+      bookings: [],
+      albums: [],
+      followers: [],
+      isLoading: true,
+      selectedConcert: null,
+      selectedArtist: null,
+      notification: null
+    };
+
+    const defaultConfig = {
+      platform_name: 'SoundWave',
+      tagline: 'Experience Live Music Like Never Before',
+      primary_color: '#ec4899',
+      secondary_color: '#8b5cf6',
+      background_color: '#0f0f1a',
+      text_color: '#ffffff',
+      surface_color: '#1a1a2e'
+    };
+
+    let config = { ...defaultConfig };
+
+    // ==================== DATA SDK HANDLER ====================
+    const dataHandler = {
+      onDataChanged(data) {
+        state.users = data.filter(d => d.type === 'user');
+        state.artists = data.filter(d => d.type === 'artist');
+        state.concerts = data.filter(d => d.type === 'concert');
+        state.bookings = data.filter(d => d.type === 'booking');
+        state.albums = data.filter(d => d.type === 'album');
+        state.followers = data.filter(d => d.type === 'follower');
+        state.isLoading = false;
+        render();
+      }
+    };
+
+    // ==================== ELEMENT SDK ====================
+    async function initElementSDK() {
+      if (window.elementSdk) {
+        await window.elementSdk.init({
+          defaultConfig,
+          onConfigChange: async (newConfig) => {
+            config = { ...config, ...newConfig };
+            updateStyles();
+            render();
+          },
+          mapToCapabilities: (cfg) => ({
+            recolorables: [
+              {
+                get: () => cfg.background_color || defaultConfig.background_color,
+                set: (v) => { config.background_color = v; window.elementSdk.setConfig({ background_color: v }); }
+              },
+              {
+                get: () => cfg.surface_color || defaultConfig.surface_color,
+                set: (v) => { config.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); }
+              },
+              {
+                get: () => cfg.text_color || defaultConfig.text_color,
+                set: (v) => { config.text_color = v; window.elementSdk.setConfig({ text_color: v }); }
+              },
+              {
+                get: () => cfg.primary_color || defaultConfig.primary_color,
+                set: (v) => { config.primary_color = v; window.elementSdk.setConfig({ primary_color: v }); }
+              },
+              {
+                get: () => cfg.secondary_color || defaultConfig.secondary_color,
+                set: (v) => { config.secondary_color = v; window.elementSdk.setConfig({ secondary_color: v }); }
+              }
+            ],
+            borderables: [],
+            fontEditable: undefined,
+            fontSizeable: undefined
+          }),
+          mapToEditPanelValues: (cfg) => new Map([
+            ['platform_name', cfg.platform_name || defaultConfig.platform_name],
+            ['tagline', cfg.tagline || defaultConfig.tagline]
+          ])
+        });
+        if (window.elementSdk.config) {
+          config = { ...config, ...window.elementSdk.config };
+        }
+      }
+    }
+
+    function updateStyles() {
+      document.body.style.backgroundColor = config.background_color || defaultConfig.background_color;
+      document.body.style.color = config.text_color || defaultConfig.text_color;
+    }
+
+    // ==================== UTILITY FUNCTIONS ====================
+    function generateId() {
+      return 'id_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+    }
+
+    function showNotification(message, type = 'success') {
+      state.notification = { message, type };
+      render();
+      setTimeout(() => {
+        state.notification = null;
+        render();
+      }, 3000);
+    }
+
+    function getFollowerCount(artistId) {
+      return state.followers.filter(f => f.followedArtistId === artistId).length;
+    }
+
+    function isFollowing(artistId) {
+      if (!state.currentUser) return false;
+      return state.followers.some(f => f.userId === state.currentUser.__backendId && f.followedArtistId === artistId);
+    }
+
+    function getArtistAlbums(artistId) {
+      return state.albums.filter(a => a.artistId === artistId);
+    }
+
+    function getArtistConcerts(artistId) {
+      return state.concerts.filter(c => c.artistId === artistId);
+    }
+
+    function getUserBookings(userId) {
+      return state.bookings.filter(b => b.userId === userId);
+    }
+
+    // ==================== API FUNCTIONS ====================
+    async function registerUser(userData) {
+      const existing = state.users.find(u => u.email === userData.email);
+      if (existing) {
+        showNotification('Email already registered', 'error');
+        return null;
+      }
+      
+      const user = {
+        type: 'user',
+        ...userData,
+        role: 'fan',
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(user);
+      if (result.isOk) {
+        showNotification('Registration successful!');
+        return user;
+      } else {
+        showNotification('Registration failed', 'error');
+        return null;
+      }
+    }
+
+    async function registerArtist(artistData) {
+      const existing = [...state.users, ...state.artists].find(u => u.email === artistData.email);
+      if (existing) {
+        showNotification('Email already registered', 'error');
+        return null;
+      }
+      
+      const artist = {
+        type: 'artist',
+        ...artistData,
+        role: 'artist',
+        avatar: `https://api.dicebear.com/7.x/shapes/svg?seed=${artistData.name}`,
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(artist);
+      if (result.isOk) {
+        showNotification('Artist registration successful!');
+        return artist;
+      } else {
+        showNotification('Registration failed', 'error');
+        return null;
+      }
+    }
+
+    async function loginUser(email, password, role) {
+      let user;
+      if (role === 'admin') {
+        if (email === 'admin@soundwave.com' && password === 'admin123') {
+          user = { email, role: 'admin', name: 'Administrator' };
+        }
+      } else if (role === 'artist') {
+        user = state.artists.find(u => u.email === email && u.password === password);
+      } else {
+        user = state.users.find(u => u.email === email && u.password === password);
+      }
+      
+      if (user) {
+        state.currentUser = user;
+        showNotification(`Welcome back, ${user.name}!`);
+        return user;
+      } else {
+        showNotification('Invalid credentials', 'error');
+        return null;
+      }
+    }
+
+    async function createConcert(concertData) {
+      if (state.concerts.length >= 999) {
+        showNotification('Maximum concert limit reached', 'error');
+        return null;
+      }
+      
+      const concert = {
+        type: 'concert',
+        concertId: generateId(),
+        ...concertData,
+        enrolled: 0,
+        isLive: false,
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(concert);
+      if (result.isOk) {
+        showNotification('Concert created successfully!');
+        return concert;
+      } else {
+        showNotification('Failed to create concert', 'error');
+        return null;
+      }
+    }
+
+    async function deleteConcert(concert) {
+      const result = await window.dataSdk.delete(concert);
+      if (result.isOk) {
+        showNotification('Concert deleted successfully!');
+      } else {
+        showNotification('Failed to delete concert', 'error');
+      }
+    }
+
+    async function toggleLive(concert) {
+      const updated = { ...concert, isLive: !concert.isLive };
+      const result = await window.dataSdk.update(updated);
+      if (result.isOk) {
+        showNotification(updated.isLive ? 'You are now LIVE!' : 'Live session ended');
+      }
+    }
+
+    async function bookConcert(concertId, attendanceType) {
+      const concert = state.concerts.find(c => c.concertId === concertId);
+      if (!concert) return null;
+      
+      if (concert.enrolled >= concert.capacity) {
+        showNotification('Concert is fully booked', 'error');
+        return null;
+      }
+      
+      const existingBooking = state.bookings.find(
+        b => b.concertId === concertId && b.userId === state.currentUser.__backendId
+      );
+      
+      if (existingBooking) {
+        showNotification('You have already booked this concert', 'error');
+        return null;
+      }
+      
+      const booking = {
+        type: 'booking',
+        ticketId: 'TKT-' + Date.now().toString(36).toUpperCase(),
+        concertId,
+        userId: state.currentUser.__backendId,
+        userName: state.currentUser.name,
+        concertTitle: concert.title,
+        artistName: concert.artistName,
+        venue: concert.venue,
+        date: concert.date,
+        time: concert.time,
+        attendanceType,
+        price: concert.price,
+        status: 'confirmed',
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(booking);
+      if (result.isOk) {
+        const updatedConcert = { ...concert, enrolled: concert.enrolled + 1 };
+        await window.dataSdk.update(updatedConcert);
+        showNotification('Booking confirmed! Your ticket is ready.');
+        return booking;
+      } else {
+        showNotification('Booking failed', 'error');
+        return null;
+      }
+    }
+
+    async function followArtist(artistId) {
+      const existing = state.followers.find(
+        f => f.userId === state.currentUser.__backendId && f.followedArtistId === artistId
+      );
+      
+      if (existing) {
+        const result = await window.dataSdk.delete(existing);
+        if (result.isOk) {
+          showNotification('Unfollowed artist');
+        }
+      } else {
+        const follower = {
+          type: 'follower',
+          followerId: generateId(),
+          userId: state.currentUser.__backendId,
+          followedArtistId: artistId,
+          createdAt: new Date().toISOString()
+        };
+        
+        const result = await window.dataSdk.create(follower);
+        if (result.isOk) {
+          showNotification('Now following artist!');
+        }
+      }
+    }
+
+    async function publishAlbum(albumData) {
+      const album = {
+        type: 'album',
+        albumId: generateId(),
+        ...albumData,
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(album);
+      if (result.isOk) {
+        showNotification('Album published successfully!');
+        return album;
+      } else {
+        showNotification('Failed to publish album', 'error');
+        return null;
+      }
+    }
+
+    async function deleteArtist(artist) {
+      const result = await window.dataSdk.delete(artist);
+      if (result.isOk) {
+        showNotification('Artist deleted successfully!');
+      } else {
+        showNotification('Failed to delete artist', 'error');
+      }
+    }
+
+    async function addArtistByAdmin(artistData) {
+      const artist = {
+        type: 'artist',
+        ...artistData,
+        role: 'artist',
+        avatar: `https://api.dicebear.com/7.x/shapes/svg?seed=${artistData.name}`,
+        createdAt: new Date().toISOString()
+      };
+      
+      const result = await window.dataSdk.create(artist);
+      if (result.isOk) {
+        showNotification('Artist added successfully!');
+        return artist;
+      } else {
+        showNotification('Failed to add artist', 'error');
+        return null;
+      }
+    }
+
+    // ==================== RENDER FUNCTIONS ====================
+    function render() {
+      const app = document.getElementById('app');
+      if (!app) return;
+      
+      let content = '';
+      
+      if (state.notification) {
+        content += renderNotification();
+      }
+      
+      if (state.isLoading) {
+        content += renderLoading();
+      } else {
+        switch (state.currentView) {
+          case 'landing':
+            content += renderLanding();
+            break;
+          case 'login':
+            content += renderLogin();
+            break;
+          case 'register':
+            content += renderRegister();
+            break;
+          case 'fanHome':
+            content += renderFanHome();
+            break;
+          case 'concertDetail':
+            content += renderConcertDetail();
+            break;
+          case 'booking':
+            content += renderBooking();
+            break;
+          case 'myTickets':
+            content += renderMyTickets();
+            break;
+          case 'artistLogin':
+            content += renderArtistLogin();
+            break;
+          case 'artistRegister':
+            content += renderArtistRegister();
+            break;
+          case 'artistDashboard':
+            content += renderArtistDashboard();
+            break;
+          case 'createConcert':
+            content += renderCreateConcert();
+            break;
+          case 'publishAlbum':
+            content += renderPublishAlbum();
+            break;
+          case 'adminLogin':
+            content += renderAdminLogin();
+            break;
+          case 'adminDashboard':
+            content += renderAdminDashboard();
+            break;
+          case 'addArtist':
+            content += renderAddArtist();
+            break;
+          default:
+            content += renderLanding();
+        }
+      }
+      
+      app.innerHTML = content;
+      attachEventListeners();
+    }
+
+    function renderNotification() {
+      const bgColor = state.notification.type === 'success' ? 'bg-emerald-500' : 'bg-red-500';
+      return `
+        <div class="fixed top-4 right-4 z-50 ${bgColor} text-white px-6 py-3 rounded-xl shadow-2xl animate-fade-in flex items-center gap-3">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            ${state.notification.type === 'success' 
+              ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>'
+              : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>'}
+          </svg>
+          <span class="font-medium">${state.notification.message}</span>
+        </div>
+      `;
+    }
+
+    function renderLoading() {
+      return `
+        <div class="h-full flex items-center justify-center" style="background: ${config.background_color}">
+          <div class="text-center">
+            <div class="w-16 h-16 border-4 border-pink-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+            <p class="text-gray-400">Loading ${config.platform_name || defaultConfig.platform_name}...</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderLanding() {
+      return `
+        <div class="min-h-full" style="background: linear-gradient(135deg, ${config.background_color} 0%, ${config.surface_color} 100%)">
+          <!-- Header -->
+          <header class="p-6 flex justify-between items-center">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                <svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                </svg>
+              </div>
+              <span class="font-display text-2xl font-bold" id="platform-name">${config.platform_name || defaultConfig.platform_name}</span>
+            </div>
+            <nav class="hidden md:flex items-center gap-8">
+              <button onclick="navigate('login')" class="nav-item text-gray-300 hover:text-white transition-colors">Fan Portal</button>
+              <button onclick="navigate('artistLogin')" class="nav-item text-gray-300 hover:text-white transition-colors">Artist Portal</button>
+              <button onclick="navigate('adminLogin')" class="nav-item text-gray-300 hover:text-white transition-colors">Admin</button>
+            </nav>
+          </header>
+
+          <!-- Hero Section -->
+          <main class="px-6 py-16 md:py-24">
+            <div class="max-w-6xl mx-auto">
+              <div class="grid md:grid-cols-2 gap-12 items-center">
+                <div class="animate-fade-in">
+                  <h1 class="font-display text-4xl md:text-6xl font-bold leading-tight mb-6">
+                    <span class="gradient-text" id="tagline">${config.tagline || defaultConfig.tagline}</span>
+                  </h1>
+                  <p class="text-gray-400 text-lg mb-8 leading-relaxed">
+                    Discover live concerts, follow your favorite artists, book tickets instantly, and experience music in a whole new way.
+                  </p>
+                  <div class="flex flex-wrap gap-4">
+                    <button onclick="navigate('register')" class="btn-primary px-8 py-4 rounded-xl font-semibold text-lg">
+                      Get Started Free
+                    </button>
+                    <button onclick="navigate('login')" class="px-8 py-4 rounded-xl font-semibold text-lg glass-card hover:bg-white/10 transition-colors">
+                      Sign In
+                    </button>
+                  </div>
+                </div>
+                
+                <div class="relative animate-slide-in">
+                  <div class="absolute inset-0 rounded-3xl opacity-50 blur-3xl" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})"></div>
+                  <div class="relative glass-card rounded-3xl p-8">
+                    <div class="grid grid-cols-2 gap-4">
+                      ${[
+                        { icon: '🎸', label: 'Live Concerts', value: state.concerts.length },
+                        { icon: '🎤', label: 'Artists', value: state.artists.length },
+                        { icon: '🎫', label: 'Tickets Sold', value: state.bookings.length },
+                        { icon: '💿', label: 'Albums', value: state.albums.length }
+                      ].map(stat => `
+                        <div class="text-center p-4 rounded-2xl" style="background: ${config.surface_color}">
+                          <div class="text-3xl mb-2">${stat.icon}</div>
+                          <div class="text-2xl font-bold" style="color: ${config.primary_color}">${stat.value}</div>
+                          <div class="text-gray-400 text-sm">${stat.label}</div>
+                        </div>
+                      `).join('')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Portal Cards -->
+              <div class="mt-20 grid md:grid-cols-3 gap-6">
+                ${[
+                  { title: 'Fan Portal', desc: 'Discover concerts, follow artists, and book your next experience', icon: '🎵', action: 'login' },
+                  { title: 'Artist Portal', desc: 'Manage concerts, publish albums, and connect with fans', icon: '🎤', action: 'artistLogin' },
+                  { title: 'Admin Panel', desc: 'Moderate artists and monitor platform activity', icon: '⚡', action: 'adminLogin' }
+                ].map((portal, i) => `
+                  <button onclick="navigate('${portal.action}')" class="glass-card p-6 rounded-2xl text-left hover:bg-white/10 transition-all group animate-fade-in" style="animation-delay: ${i * 0.1}s">
+                    <div class="text-4xl mb-4">${portal.icon}</div>
+                    <h3 class="font-display text-xl font-bold mb-2 group-hover:text-pink-400 transition-colors">${portal.title}</h3>
+                    <p class="text-gray-400 text-sm">${portal.desc}</p>
+                    <div class="mt-4 flex items-center gap-2 text-pink-400 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span class="text-sm font-medium">Enter</span>
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
+                      </svg>
+                    </div>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderLogin() {
+      return `
+        <div class="min-h-full flex items-center justify-center p-6" style="background: linear-gradient(135deg, ${config.background_color} 0%, ${config.surface_color} 100%)">
+          <div class="w-full max-w-md animate-fade-in">
+            <button onclick="navigate('landing')" class="flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back
+            </button>
+            
+            <div class="glass-card rounded-3xl p-8">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🎵</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Welcome Back</h1>
+                <p class="text-gray-400 mt-2">Sign in to your fan account</p>
+              </div>
+
+              <form id="loginForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                  <input type="email" id="loginEmail" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="your@email.com">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                  <input type="password" id="loginPassword" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="••••••••">
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg">
+                  Sign In
+                </button>
+              </form>
+
+              <p class="text-center mt-6 text-gray-400">
+                Don't have an account? 
+                <button onclick="navigate('register')" class="text-pink-400 hover:text-pink-300 font-medium">Sign up</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderRegister() {
+      return `
+        <div class="min-h-full flex items-center justify-center p-6" style="background: linear-gradient(135deg, ${config.background_color} 0%, ${config.surface_color} 100%)">
+          <div class="w-full max-w-md animate-fade-in">
+            <button onclick="navigate('landing')" class="flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back
+            </button>
+            
+            <div class="glass-card rounded-3xl p-8">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🎉</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Create Account</h1>
+                <p class="text-gray-400 mt-2">Join the music community</p>
+              </div>
+
+              <form id="registerForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Full Name</label>
+                  <input type="text" id="regName" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="Your name">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                  <input type="email" id="regEmail" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="your@email.com">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                  <input type="password" id="regPassword" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="••••••••">
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg">
+                  Create Account
+                </button>
+              </form>
+
+              <p class="text-center mt-6 text-gray-400">
+                Already have an account? 
+                <button onclick="navigate('login')" class="text-pink-400 hover:text-pink-300 font-medium">Sign in</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderFanHome() {
+      const liveConcerts = state.concerts.filter(c => c.isLive);
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <!-- Header -->
+          <header class="p-6 flex justify-between items-center border-b border-white/10" style="background: ${config.surface_color}">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                <svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                </svg>
+              </div>
+              <span class="font-display text-xl font-bold">${config.platform_name || defaultConfig.platform_name}</span>
+            </div>
+            <nav class="flex items-center gap-6">
+              <button onclick="navigate('fanHome')" class="nav-item active text-white font-medium">Discover</button>
+              <button onclick="navigate('myTickets')" class="nav-item text-gray-400 hover:text-white">My Tickets</button>
+              <button onclick="logout()" class="flex items-center gap-2 text-gray-400 hover:text-white">
+                <span class="hidden md:inline">Hi, ${state.currentUser?.name}</span>
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                </svg>
+              </button>
+            </nav>
+          </header>
+
+          <main class="p-6 max-w-7xl mx-auto">
+            <!-- Live Now Section -->
+            ${liveConcerts.length > 0 ? `
+              <section class="mb-12 animate-fade-in">
+                <div class="flex items-center gap-3 mb-6">
+                  <div class="w-3 h-3 bg-red-500 rounded-full animate-pulse-live"></div>
+                  <h2 class="font-display text-2xl font-bold">Live Now</h2>
+                </div>
+                <div class="grid md:grid-cols-2 gap-6">
+                  ${liveConcerts.map(concert => `
+                    <div class="glass-card rounded-2xl overflow-hidden concert-card transition-all duration-300">
+                      <div class="h-40 flex items-center justify-center relative" style="background: linear-gradient(135deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                        <span class="text-6xl">🎤</span>
+                        <div class="absolute top-4 right-4 flex items-center gap-2 bg-red-500 px-3 py-1 rounded-full">
+                          <div class="w-2 h-2 bg-white rounded-full animate-pulse-live"></div>
+                          <span class="text-xs font-bold">LIVE</span>
+                        </div>
+                      </div>
+                      <div class="p-6">
+                        <h3 class="font-display text-xl font-bold mb-2">${concert.title}</h3>
+                        <p class="text-gray-400 mb-4">by ${concert.artistName}</p>
+                        <button onclick="viewConcert('${concert.concertId}')" class="btn-primary w-full py-3 rounded-xl font-semibold">
+                          Join Live Session
+                        </button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              </section>
+            ` : ''}
+
+            <!-- Latest Concerts -->
+            <section class="mb-12 animate-fade-in" style="animation-delay: 0.1s">
+              <h2 class="font-display text-2xl font-bold mb-6">Latest Concerts</h2>
+              ${state.concerts.length > 0 ? `
+                <div class="grid md:grid-cols-3 gap-6">
+                  ${state.concerts.map((concert, i) => `
+                    <div class="glass-card rounded-2xl overflow-hidden concert-card transition-all duration-300 animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                      <div class="h-40 flex items-center justify-center relative" style="background: linear-gradient(${135 + i * 30}deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                        <span class="text-5xl">🎸</span>
+                        ${concert.isLive ? `
+                          <div class="absolute top-3 right-3 flex items-center gap-1 bg-red-500 px-2 py-1 rounded-full">
+                            <div class="w-1.5 h-1.5 bg-white rounded-full animate-pulse-live"></div>
+                            <span class="text-xs font-bold">LIVE</span>
+                          </div>
+                        ` : ''}
+                      </div>
+                      <div class="p-5">
+                        <h3 class="font-display text-lg font-bold mb-1 truncate">${concert.title}</h3>
+                        <p class="text-gray-400 text-sm mb-3">by ${concert.artistName}</p>
+                        <div class="flex items-center gap-4 text-sm text-gray-400 mb-4">
+                          <span class="flex items-center gap-1">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                            </svg>
+                            ${concert.date}
+                          </span>
+                          <span style="color: ${config.primary_color}" class="font-bold">$${concert.price}</span>
+                        </div>
+                        <button onclick="viewConcert('${concert.concertId}')" class="w-full py-2.5 rounded-xl font-medium transition-colors" style="background: ${config.primary_color}20; color: ${config.primary_color}; border: 1px solid ${config.primary_color}40" onmouseover="this.style.background='${config.primary_color}40'" onmouseout="this.style.background='${config.primary_color}20'">
+                          View Details
+                        </button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="glass-card rounded-2xl p-12 text-center">
+                  <span class="text-6xl mb-4 block">🎵</span>
+                  <h3 class="text-xl font-bold mb-2">No concerts yet</h3>
+                  <p class="text-gray-400">Check back soon for upcoming events!</p>
+                </div>
+              `}
+            </section>
+
+            <!-- Discover Artists -->
+            <section class="animate-fade-in" style="animation-delay: 0.2s">
+              <h2 class="font-display text-2xl font-bold mb-6">Discover Artists</h2>
+              ${state.artists.length > 0 ? `
+                <div class="grid md:grid-cols-4 gap-4">
+                  ${state.artists.map((artist, i) => `
+                    <div class="glass-card rounded-2xl p-5 text-center hover:bg-white/10 transition-all animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                      <div class="w-20 h-20 rounded-full mx-auto mb-4 flex items-center justify-center overflow-hidden" style="background: linear-gradient(135deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                        <span class="text-3xl">🎤</span>
+                      </div>
+                      <h3 class="font-bold mb-1">${artist.name}</h3>
+                      <p class="text-gray-400 text-sm mb-3">${artist.genre || 'Various'}</p>
+                      <p class="text-sm mb-4" style="color: ${config.primary_color}">${getFollowerCount(artist.__backendId)} followers</p>
+                      <button onclick="toggleFollow('${artist.__backendId}')" class="w-full py-2 rounded-lg text-sm font-medium transition-colors ${isFollowing(artist.__backendId) ? 'bg-white/10 text-white' : ''}" style="${!isFollowing(artist.__backendId) ? `background: ${config.primary_color}; color: white` : ''}">
+                        ${isFollowing(artist.__backendId) ? 'Following' : 'Follow'}
+                      </button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="glass-card rounded-2xl p-12 text-center">
+                  <span class="text-6xl mb-4 block">🎤</span>
+                  <h3 class="text-xl font-bold mb-2">No artists yet</h3>
+                  <p class="text-gray-400">Artists will appear here soon!</p>
+                </div>
+              `}
+            </section>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderConcertDetail() {
+      const concert = state.selectedConcert;
+      if (!concert) {
+        navigate('fanHome');
+        return '';
+      }
+      
+      const spotsLeft = concert.capacity - concert.enrolled;
+      const artist = state.artists.find(a => a.__backendId === concert.artistId);
+      
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <header class="p-6" style="background: ${config.surface_color}">
+            <button onclick="navigate('fanHome')" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back to Concerts
+            </button>
+          </header>
+
+          <main class="p-6 max-w-4xl mx-auto">
+            <div class="glass-card rounded-3xl overflow-hidden animate-fade-in">
+              <div class="h-64 flex items-center justify-center relative" style="background: linear-gradient(135deg, ${config.primary_color}60, ${config.secondary_color}60)">
+                <span class="text-8xl">🎸</span>
+                ${concert.isLive ? `
+                  <div class="absolute top-6 right-6 flex items-center gap-2 bg-red-500 px-4 py-2 rounded-full">
+                    <div class="w-3 h-3 bg-white rounded-full animate-pulse-live"></div>
+                    <span class="font-bold">LIVE NOW</span>
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="p-8">
+                <div class="flex flex-wrap justify-between items-start gap-4 mb-6">
+                  <div>
+                    <h1 class="font-display text-3xl font-bold mb-2">${concert.title}</h1>
+                    <p class="text-gray-400 text-lg">by ${concert.artistName}</p>
+                  </div>
+                  <div class="text-right">
+                    <div class="text-3xl font-bold" style="color: ${config.primary_color}">$${concert.price}</div>
+                    <div class="text-gray-400">per ticket</div>
+                  </div>
+                </div>
+
+                <div class="grid md:grid-cols-3 gap-6 mb-8">
+                  <div class="p-4 rounded-xl" style="background: ${config.background_color}">
+                    <div class="text-gray-400 text-sm mb-1">Date & Time</div>
+                    <div class="font-bold">${concert.date}</div>
+                    <div class="text-gray-400">${concert.time}</div>
+                  </div>
+                  <div class="p-4 rounded-xl" style="background: ${config.background_color}">
+                    <div class="text-gray-400 text-sm mb-1">Venue</div>
+                    <div class="font-bold">${concert.venue}</div>
+                  </div>
+                  <div class="p-4 rounded-xl" style="background: ${config.background_color}">
+                    <div class="text-gray-400 text-sm mb-1">Availability</div>
+                    <div class="font-bold" style="color: ${spotsLeft > 10 ? '#10b981' : '#ef4444'}">${spotsLeft} spots left</div>
+                    <div class="text-gray-400">${concert.enrolled}/${concert.capacity} enrolled</div>
+                  </div>
+                </div>
+
+                ${artist ? `
+                  <div class="flex items-center gap-4 p-4 rounded-xl mb-8" style="background: ${config.background_color}">
+                    <div class="w-16 h-16 rounded-full flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                      <span class="text-2xl">🎤</span>
+                    </div>
+                    <div class="flex-1">
+                      <div class="font-bold">${artist.name}</div>
+                      <div class="text-gray-400 text-sm">${artist.genre || 'Various'} • ${getFollowerCount(artist.__backendId)} followers</div>
+                    </div>
+                    <button onclick="toggleFollow('${artist.__backendId}')" class="px-4 py-2 rounded-lg font-medium transition-colors ${isFollowing(artist.__backendId) ? 'bg-white/10' : ''}" style="${!isFollowing(artist.__backendId) ? `background: ${config.primary_color}` : ''}">
+                      ${isFollowing(artist.__backendId) ? 'Following' : 'Follow'}
+                    </button>
+                  </div>
+                ` : ''}
+
+                <div class="flex flex-wrap gap-4">
+                  ${spotsLeft > 0 ? `
+                    <button onclick="navigate('booking')" class="flex-1 btn-primary py-4 rounded-xl font-semibold text-lg">
+                      Book Now
+                    </button>
+                  ` : `
+                    <button disabled class="flex-1 py-4 rounded-xl font-semibold text-lg bg-gray-600 cursor-not-allowed">
+                      Sold Out
+                    </button>
+                  `}
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderBooking() {
+      const concert = state.selectedConcert;
+      if (!concert) {
+        navigate('fanHome');
+        return '';
+      }
+      
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <header class="p-6" style="background: ${config.surface_color}">
+            <button onclick="viewConcert('${concert.concertId}')" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back to Concert
+            </button>
+          </header>
+
+          <main class="p-6 max-w-2xl mx-auto">
+            <div class="glass-card rounded-3xl p-8 animate-fade-in">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🎫</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Book Your Ticket</h1>
+                <p class="text-gray-400 mt-2">${concert.title}</p>
+              </div>
+
+              <div class="p-4 rounded-xl mb-6" style="background: ${config.background_color}">
+                <div class="flex justify-between items-center">
+                  <div>
+                    <div class="font-bold">${concert.title}</div>
+                    <div class="text-gray-400 text-sm">by ${concert.artistName}</div>
+                    <div class="text-gray-400 text-sm mt-1">${concert.date} • ${concert.venue}</div>
+                  </div>
+                  <div class="text-2xl font-bold" style="color: ${config.primary_color}">$${concert.price}</div>
+                </div>
+              </div>
+
+              <h3 class="font-bold mb-4">Select Attendance Type</h3>
+              <div class="grid grid-cols-2 gap-4 mb-8">
+                <button id="onlineBtn" onclick="selectAttendance('online')" class="p-6 rounded-xl border-2 border-white/10 hover:border-pink-500 transition-all text-center">
+                  <span class="text-3xl mb-2 block">💻</span>
+                  <div class="font-bold">Online</div>
+                  <div class="text-gray-400 text-sm">Watch from anywhere</div>
+                </button>
+                <button id="offlineBtn" onclick="selectAttendance('offline')" class="p-6 rounded-xl border-2 border-white/10 hover:border-pink-500 transition-all text-center">
+                  <span class="text-3xl mb-2 block">🎪</span>
+                  <div class="font-bold">Offline</div>
+                  <div class="text-gray-400 text-sm">Attend in person</div>
+                </button>
+              </div>
+
+              <div class="p-4 rounded-xl mb-6" style="background: ${config.surface_color}">
+                <div class="text-gray-400 text-sm mb-2">Payment Gateway (Demo)</div>
+                <div class="flex items-center gap-4">
+                  <div class="flex-1">
+                    <input type="text" placeholder="•••• •••• •••• ••••" class="w-full px-4 py-3 rounded-lg bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none" disabled>
+                  </div>
+                  <div class="text-xs text-gray-500">Demo Only</div>
+                </div>
+              </div>
+
+              <button id="confirmBookingBtn" onclick="confirmBooking()" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg opacity-50 cursor-not-allowed" disabled>
+                Confirm Booking • $${concert.price}
+              </button>
+
+              <p class="text-center text-gray-500 text-sm mt-4">
+                By booking, you agree to our terms and conditions
+              </p>
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderMyTickets() {
+      const userBookings = state.currentUser?.__backendId 
+        ? getUserBookings(state.currentUser.__backendId)
+        : [];
+      
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <header class="p-6 flex justify-between items-center border-b border-white/10" style="background: ${config.surface_color}">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                <svg class="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                </svg>
+              </div>
+              <span class="font-display text-xl font-bold">${config.platform_name || defaultConfig.platform_name}</span>
+            </div>
+            <nav class="flex items-center gap-6">
+              <button onclick="navigate('fanHome')" class="nav-item text-gray-400 hover:text-white">Discover</button>
+              <button onclick="navigate('myTickets')" class="nav-item active text-white font-medium">My Tickets</button>
+              <button onclick="logout()" class="text-gray-400 hover:text-white">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                </svg>
+              </button>
+            </nav>
+          </header>
+
+          <main class="p-6 max-w-4xl mx-auto">
+            <h1 class="font-display text-3xl font-bold mb-8 animate-fade-in">My Tickets</h1>
+            
+            ${userBookings.length > 0 ? `
+              <div class="space-y-4">
+                ${userBookings.map((booking, i) => `
+                  <div class="glass-card rounded-2xl p-6 animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                    <div class="flex flex-wrap items-center justify-between gap-4">
+                      <div class="flex items-center gap-4">
+                        <div class="w-16 h-16 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                          <span class="text-2xl">🎫</span>
+                        </div>
+                        <div>
+                          <div class="font-bold text-lg">${booking.concertTitle}</div>
+                          <div class="text-gray-400">by ${booking.artistName}</div>
+                          <div class="text-sm text-gray-500 mt-1">${booking.date} • ${booking.venue}</div>
+                        </div>
+                      </div>
+                      <div class="text-right">
+                        <div class="px-3 py-1 rounded-full text-sm font-medium" style="background: ${config.primary_color}20; color: ${config.primary_color}">
+                          ${booking.attendanceType === 'online' ? '💻 Online' : '🎪 Offline'}
+                        </div>
+                        <div class="text-sm text-gray-400 mt-2">${booking.ticketId}</div>
+                      </div>
+                    </div>
+                    <div class="mt-4 pt-4 border-t border-white/10 flex justify-between items-center">
+                      <div class="flex items-center gap-2 text-emerald-400">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
+                        </svg>
+                        <span class="font-medium">Confirmed</span>
+                      </div>
+                      <button onclick="downloadTicket('${booking.ticketId}')" class="flex items-center gap-2 px-4 py-2 rounded-lg transition-colors" style="background: ${config.surface_color}" onmouseover="this.style.background='${config.primary_color}20'" onmouseout="this.style.background='${config.surface_color}'">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                        </svg>
+                        Download Ticket
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : `
+              <div class="glass-card rounded-2xl p-12 text-center animate-fade-in">
+                <span class="text-6xl mb-4 block">🎫</span>
+                <h3 class="text-xl font-bold mb-2">No tickets yet</h3>
+                <p class="text-gray-400 mb-6">Browse concerts and book your first ticket!</p>
+                <button onclick="navigate('fanHome')" class="btn-primary px-6 py-3 rounded-xl font-semibold">
+                  Discover Concerts
+                </button>
+              </div>
+            `}
+          </main>
+        </div>
+      `;
+    }
+
+    function renderArtistLogin() {
+      return `
+        <div class="min-h-full flex items-center justify-center p-6" style="background: linear-gradient(135deg, ${config.background_color} 0%, ${config.surface_color} 100%)">
+          <div class="w-full max-w-md animate-fade-in">
+            <button onclick="navigate('landing')" class="flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back
+            </button>
+            
+            <div class="glass-card rounded-3xl p-8">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🎤</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Artist Portal</h1>
+                <p class="text-gray-400 mt-2">Sign in to manage your music</p>
+              </div>
+
+              <form id="artistLoginForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                  <input type="email" id="artistEmail" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="artist@email.com">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                  <input type="password" id="artistPassword" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="••••••••">
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg">
+                  Sign In
+                </button>
+              </form>
+
+              <p class="text-center mt-6 text-gray-400">
+                New artist? 
+                <button onclick="navigate('artistRegister')" class="text-pink-400 hover:text-pink-300 font-medium">Register here</button>
+              </p>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderArtistRegister() {
+      return `
+        <div class="min-h-full flex items-center justify-center p-6" style="background: linear-gradient(135deg, ${config.background_color} 0%, ${config.surface_color} 100%)">
+          <div class="w-full max-w-md animate-fade-in">
+            <button onclick="navigate('artistLogin')" class="flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back
+            </button>
+            
+            <div class="glass-card rounded-3xl p-8">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🌟</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Join as Artist</h1>
+                <p class="text-gray-400 mt-2">Share your music with the world</p>
+              </div>
+
+              <form id="artistRegisterForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Artist/Band Name</label>
+                  <input type="text" id="artistName" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="Your artist name">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                  <input type="email" id="artistRegEmail" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="artist@email.com">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                  <input type="password" id="artistRegPassword" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="••••••••">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Genre</label>
+                  <select id="artistGenre" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors">
+                    <option value="">Select genre</option>
+                    <option value="Pop">Pop</option>
+                    <option value="Rock">Rock</option>
+                    <option value="Hip-Hop">Hip-Hop</option>
+                    <option value="Electronic">Electronic</option>
+                    <option value="Jazz">Jazz</option>
+                    <option value="Classical">Classical</option>
+                    <option value="R&B">R&B</option>
+                    <option value="Country">Country</option>
+                    <option value="Metal">Metal</option>
+                    <option value="Indie">Indie</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Bio</label>
+                  <textarea id="artistBio" rows="3" class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors resize-none" placeholder="Tell fans about yourself..."></textarea>
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg">
+                  Create Artist Account
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderArtistDashboard() {
+      const artist = state.currentUser;
+      const artistAlbums = getArtistAlbums(artist.__backendId);
+      const artistConcerts = getArtistConcerts(artist.__backendId);
+      const followerCount = getFollowerCount(artist.__backendId);
+      
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <!-- Header -->
+          <header class="p-6 flex justify-between items-center border-b border-white/10" style="background: ${config.surface_color}">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                <span class="text-xl">🎤</span>
+              </div>
+              <span class="font-display text-xl font-bold">Artist Dashboard</span>
+            </div>
+            <button onclick="logout()" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <span class="hidden md:inline">${artist.name}</span>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+              </svg>
+            </button>
+          </header>
+
+          <main class="p-6 max-w-6xl mx-auto">
+            <!-- Stats -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+              ${[
+                { label: 'Followers', value: followerCount, icon: '👥' },
+                { label: 'Albums', value: artistAlbums.length, icon: '💿' },
+                { label: 'Concerts', value: artistConcerts.length, icon: '🎸' },
+                { label: 'Total Attendees', value: artistConcerts.reduce((sum, c) => sum + c.enrolled, 0), icon: '🎫' }
+              ].map((stat, i) => `
+                <div class="glass-card rounded-xl p-5 text-center animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                  <div class="text-3xl mb-2">${stat.icon}</div>
+                  <div class="text-2xl font-bold" style="color: ${config.primary_color}">${stat.value}</div>
+                  <div class="text-gray-400 text-sm">${stat.label}</div>
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="grid md:grid-cols-3 gap-4 mb-8">
+              <button onclick="navigate('createConcert')" class="glass-card rounded-xl p-6 text-left hover:bg-white/10 transition-all group">
+                <div class="flex items-center justify-between mb-4">
+                  <span class="text-3xl">🎤</span>
+                  <svg class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                  </svg>
+                </div>
+                <h3 class="font-bold">Create Concert</h3>
+                <p class="text-gray-400 text-sm">Schedule a new live event</p>
+              </button>
+              <button onclick="navigate('publishAlbum')" class="glass-card rounded-xl p-6 text-left hover:bg-white/10 transition-all group">
+                <div class="flex items-center justify-between mb-4">
+                  <span class="text-3xl">💿</span>
+                  <svg class="w-5 h-5 text-gray-400 group-hover:text-white transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                  </svg>
+                </div>
+                <h3 class="font-bold">Publish Album</h3>
+                <p class="text-gray-400 text-sm">Release your music</p>
+              </button>
+              <div class="glass-card rounded-xl p-6">
+                <div class="flex items-center justify-between mb-4">
+                  <span class="text-3xl">📊</span>
+                </div>
+                <h3 class="font-bold">Profile Stats</h3>
+                <p class="text-gray-400 text-sm">${artist.genre} • ${followerCount} followers</p>
+              </div>
+            </div>
+
+            <!-- My Concerts -->
+            <section class="mb-8">
+              <h2 class="font-display text-xl font-bold mb-4">My Concerts</h2>
+              ${artistConcerts.length > 0 ? `
+                <div class="space-y-3">
+                  ${artistConcerts.map((concert, i) => `
+                    <div class="glass-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                      <div class="flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-lg flex items-center justify-center" style="background: ${concert.isLive ? 'rgba(239, 68, 68, 0.2)' : `${config.primary_color}20`}">
+                          ${concert.isLive ? `<div class="w-3 h-3 bg-red-500 rounded-full animate-pulse-live"></div>` : '<span class="text-xl">🎸</span>'}
+                        </div>
+                        <div>
+                          <div class="font-bold">${concert.title}</div>
+                          <div class="text-gray-400 text-sm">${concert.date} • ${concert.venue}</div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-3">
+                        <span class="text-sm text-gray-400">${concert.enrolled}/${concert.capacity} enrolled</span>
+                        <button onclick="toggleLiveStatus('${concert.__backendId}')" class="px-4 py-2 rounded-lg text-sm font-medium transition-colors ${concert.isLive ? 'bg-red-500' : ''}" style="${!concert.isLive ? `background: ${config.primary_color}20; color: ${config.primary_color}` : ''}">
+                          ${concert.isLive ? '🔴 End Live' : '▶️ Go Live'}
+                        </button>
+                        <button onclick="deleteConcertItem('${concert.__backendId}')" class="p-2 rounded-lg hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-colors">
+                          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="glass-card rounded-xl p-8 text-center">
+                  <span class="text-4xl mb-3 block">🎤</span>
+                  <p class="text-gray-400">No concerts yet. Create your first one!</p>
+                </div>
+              `}
+            </section>
+
+            <!-- My Albums -->
+            <section>
+              <h2 class="font-display text-xl font-bold mb-4">My Albums</h2>
+              ${artistAlbums.length > 0 ? `
+                <div class="grid md:grid-cols-3 gap-4">
+                  ${artistAlbums.map((album, i) => `
+                    <div class="glass-card rounded-xl p-5 animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                      <div class="w-full aspect-square rounded-lg mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                        <span class="text-5xl">💿</span>
+                      </div>
+                      <h3 class="font-bold truncate">${album.title}</h3>
+                      <p class="text-gray-400 text-sm">${album.songs ? album.songs.split(',').length : 0} tracks</p>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <div class="glass-card rounded-xl p-8 text-center">
+                  <span class="text-4xl mb-3 block">💿</span>
+                  <p class="text-gray-400">No albums yet. Publish your first one!</p>
+                </div>
+              `}
+            </section>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderCreateConcert() {
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <header class="p-6" style="background: ${config.surface_color}">
+            <button onclick="navigate('artistDashboard')" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back to Dashboard
+            </button>
+          </header>
+
+          <main class="p-6 max-w-2xl mx-auto">
+            <div class="glass-card rounded-3xl p-8 animate-fade-in">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🎤</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Create Concert</h1>
+                <p class="text-gray-400 mt-2">Schedule your next live event</p>
+              </div>
+
+              <form id="createConcertForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Concert Title</label>
+                  <input type="text" id="concertTitle" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="e.g., Summer Night Live">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Date</label>
+                    <input type="date" id="concertDate" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors">
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Time</label>
+                    <input type="time" id="concertTime" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors">
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Venue</label>
+                  <input type="text" id="concertVenue" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="e.g., Madison Square Garden">
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Ticket Price ($)</label>
+                    <input type="number" id="concertPrice" required min="0" step="0.01" class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="49.99">
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Capacity</label>
+                    <input type="number" id="concertCapacity" required min="1" class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="500">
+                  </div>
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg mt-6">
+                  Create Concert
+                </button>
+              </form>
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderPublishAlbum() {
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <header class="p-6" style="background: ${config.surface_color}">
+            <button onclick="navigate('artistDashboard')" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back to Dashboard
+            </button>
+          </header>
+
+          <main class="p-6 max-w-2xl mx-auto">
+            <div class="glass-card rounded-3xl p-8 animate-fade-in">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">💿</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Publish Album</h1>
+                <p class="text-gray-400 mt-2">Release your music to the world</p>
+              </div>
+
+              <form id="publishAlbumForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Album Title</label>
+                  <input type="text" id="albumTitle" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="e.g., Midnight Dreams">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Songs (comma-separated)</label>
+                  <textarea id="albumSongs" rows="4" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors resize-none" placeholder="Song 1, Song 2, Song 3..."></textarea>
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Genre</label>
+                  <select id="albumGenre" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors">
+                    <option value="">Select genre</option>
+                    <option value="Pop">Pop</option>
+                    <option value="Rock">Rock</option>
+                    <option value="Hip-Hop">Hip-Hop</option>
+                    <option value="Electronic">Electronic</option>
+                    <option value="Jazz">Jazz</option>
+                    <option value="Classical">Classical</option>
+                    <option value="R&B">R&B</option>
+                  </select>
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg mt-6">
+                  Publish Album
+                </button>
+              </form>
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderAdminLogin() {
+      return `
+        <div class="min-h-full flex items-center justify-center p-6" style="background: linear-gradient(135deg, ${config.background_color} 0%, ${config.surface_color} 100%)">
+          <div class="w-full max-w-md animate-fade-in">
+            <button onclick="navigate('landing')" class="flex items-center gap-2 text-gray-400 hover:text-white mb-8 transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back
+            </button>
+            
+            <div class="glass-card rounded-3xl p-8">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">⚡</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Admin Panel</h1>
+                <p class="text-gray-400 mt-2">Authorized access only</p>
+              </div>
+
+              <form id="adminLoginForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                  <input type="email" id="adminEmail" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="admin@soundwave.com">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                  <input type="password" id="adminPassword" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="••••••••">
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg">
+                  Sign In
+                </button>
+              </form>
+
+              <div class="mt-6 p-4 rounded-xl" style="background: ${config.surface_color}">
+                <p class="text-xs text-gray-400 text-center">
+                  Demo credentials: admin@soundwave.com / admin123
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderAdminDashboard() {
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <!-- Header -->
+          <header class="p-6 flex justify-between items-center border-b border-white/10" style="background: ${config.surface_color}">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                <span class="text-xl">⚡</span>
+              </div>
+              <span class="font-display text-xl font-bold">Admin Panel</span>
+            </div>
+            <button onclick="logout()" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <span class="hidden md:inline">Administrator</span>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+              </svg>
+            </button>
+          </header>
+
+          <main class="p-6 max-w-6xl mx-auto">
+            <!-- Stats -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+              ${[
+                { label: 'Total Artists', value: state.artists.length, icon: '🎤' },
+                { label: 'Total Fans', value: state.users.length, icon: '👥' },
+                { label: 'Active Concerts', value: state.concerts.length, icon: '🎸' },
+                { label: 'Tickets Sold', value: state.bookings.length, icon: '🎫' }
+              ].map((stat, i) => `
+                <div class="glass-card rounded-xl p-5 text-center animate-fade-in" style="animation-delay: ${i * 0.05}s">
+                  <div class="text-3xl mb-2">${stat.icon}</div>
+                  <div class="text-2xl font-bold" style="color: ${config.primary_color}">${stat.value}</div>
+                  <div class="text-gray-400 text-sm">${stat.label}</div>
+                </div>
+              `).join('')}
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="mb-8">
+              <button onclick="navigate('addArtist')" class="btn-primary px-6 py-3 rounded-xl font-semibold flex items-center gap-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                Add New Artist
+              </button>
+            </div>
+
+            <!-- Artists List -->
+            <section>
+              <h2 class="font-display text-xl font-bold mb-4">Artists List</h2>
+              ${state.artists.length > 0 ? `
+                <div class="glass-card rounded-2xl overflow-hidden">
+                  <table class="w-full">
+                    <thead>
+                      <tr style="background: ${config.surface_color}">
+                        <th class="text-left p-4 text-gray-400 font-medium">Artist</th>
+                        <th class="text-left p-4 text-gray-400 font-medium hidden md:table-cell">Genre</th>
+                        <th class="text-left p-4 text-gray-400 font-medium">Followers</th>
+                        <th class="text-left p-4 text-gray-400 font-medium hidden md:table-cell">Albums</th>
+                        <th class="text-left p-4 text-gray-400 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${state.artists.map((artist, i) => `
+                        <tr class="border-t border-white/5 animate-fade-in" style="animation-delay: ${i * 0.03}s">
+                          <td class="p-4">
+                            <div class="flex items-center gap-3">
+                              <div class="w-10 h-10 rounded-full flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}40, ${config.secondary_color}40)">
+                                <span>🎤</span>
+                              </div>
+                              <div>
+                                <div class="font-medium">${artist.name}</div>
+                                <div class="text-gray-500 text-sm">${artist.email}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td class="p-4 text-gray-400 hidden md:table-cell">${artist.genre || '-'}</td>
+                          <td class="p-4">
+                            <span style="color: ${config.primary_color}" class="font-medium">${getFollowerCount(artist.__backendId)}</span>
+                          </td>
+                          <td class="p-4 text-gray-400 hidden md:table-cell">${getArtistAlbums(artist.__backendId).length}</td>
+                          <td class="p-4">
+                            <button onclick="deleteArtistItem('${artist.__backendId}')" class="p-2 rounded-lg hover:bg-red-500/20 text-gray-400 hover:text-red-400 transition-colors">
+                              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                              </svg>
+                            </button>
+                          </td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `
+                <div class="glass-card rounded-2xl p-12 text-center">
+                  <span class="text-6xl mb-4 block">🎤</span>
+                  <h3 class="text-xl font-bold mb-2">No artists yet</h3>
+                  <p class="text-gray-400">Add artists to get started.</p>
+                </div>
+              `}
+            </section>
+          </main>
+        </div>
+      `;
+    }
+
+    function renderAddArtist() {
+      return `
+        <div class="min-h-full" style="background: ${config.background_color}">
+          <header class="p-6" style="background: ${config.surface_color}">
+            <button onclick="navigate('adminDashboard')" class="flex items-center gap-2 text-gray-400 hover:text-white transition-colors">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/>
+              </svg>
+              Back to Dashboard
+            </button>
+          </header>
+
+          <main class="p-6 max-w-2xl mx-auto">
+            <div class="glass-card rounded-3xl p-8 animate-fade-in">
+              <div class="text-center mb-8">
+                <div class="w-16 h-16 rounded-2xl mx-auto mb-4 flex items-center justify-center" style="background: linear-gradient(135deg, ${config.primary_color}, ${config.secondary_color})">
+                  <span class="text-3xl">🎤</span>
+                </div>
+                <h1 class="font-display text-2xl font-bold">Add New Artist</h1>
+                <p class="text-gray-400 mt-2">Create an artist profile</p>
+              </div>
+
+              <form id="addArtistForm" class="space-y-4">
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Artist Name</label>
+                  <input type="text" id="newArtistName" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="Artist name">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Email</label>
+                  <input type="email" id="newArtistEmail" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="artist@email.com">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Password</label>
+                  <input type="password" id="newArtistPassword" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors" placeholder="••••••••">
+                </div>
+                <div>
+                  <label class="block text-sm font-medium text-gray-300 mb-2">Genre</label>
+                  <select id="newArtistGenre" required class="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 focus:border-pink-500 focus:outline-none transition-colors">
+                    <option value="">Select genre</option>
+                    <option value="Pop">Pop</option>
+                    <option value="Rock">Rock</option>
+                    <option value="Hip-Hop">Hip-Hop</option>
+                    <option value="Electronic">Electronic</option>
+                    <option value="Jazz">Jazz</option>
+                    <option value="Classical">Classical</option>
+                    <option value="R&B">R&B</option>
+                  </select>
+                </div>
+                <button type="submit" class="w-full btn-primary py-4 rounded-xl font-semibold text-lg mt-6">
+                  Add Artist
+                </button>
+              </form>
+            </div>
+          </main>
+        </div>
+      `;
+    }
+
+    // ==================== EVENT LISTENERS ====================
+    function attachEventListeners() {
+      // Login Form
+      const loginForm = document.getElementById('loginForm');
+      if (loginForm) {
+        loginForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const email = document.getElementById('loginEmail').value;
+          const password = document.getElementById('loginPassword').value;
+          const user = await loginUser(email, password, 'fan');
+          if (user) navigate('fanHome');
+        });
+      }
+
+      // Register Form
+      const registerForm = document.getElementById('registerForm');
+      if (registerForm) {
+        registerForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const userData = {
+            name: document.getElementById('regName').value,
+            email: document.getElementById('regEmail').value,
+            password: document.getElementById('regPassword').value
+          };
+          const user = await registerUser(userData);
+          if (user) navigate('login');
+        });
+      }
+
+      // Artist Login Form
+      const artistLoginForm = document.getElementById('artistLoginForm');
+      if (artistLoginForm) {
+        artistLoginForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const email = document.getElementById('artistEmail').value;
+          const password = document.getElementById('artistPassword').value;
+          const user = await loginUser(email, password, 'artist');
+          if (user) navigate('artistDashboard');
+        });
+      }
+
+      // Artist Register Form
+      const artistRegisterForm = document.getElementById('artistRegisterForm');
+      if (artistRegisterForm) {
+        artistRegisterForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const artistData = {
+            name: document.getElementById('artistName').value,
+            email: document.getElementById('artistRegEmail').value,
+            password: document.getElementById('artistRegPassword').value,
+            genre: document.getElementById('artistGenre').value,
+            bio: document.getElementById('artistBio').value
+          };
+          const artist = await registerArtist(artistData);
+          if (artist) navigate('artistLogin');
+        });
+      }
+
+      // Admin Login Form
+      const adminLoginForm = document.getElementById('adminLoginForm');
+      if (adminLoginForm) {
+        adminLoginForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const email = document.getElementById('adminEmail').value;
+          const password = document.getElementById('adminPassword').value;
+          const user = await loginUser(email, password, 'admin');
+          if (user) navigate('adminDashboard');
+        });
+      }
+
+      // Create Concert Form
+      const createConcertForm = document.getElementById('createConcertForm');
+      if (createConcertForm) {
+        createConcertForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const concertData = {
+            title: document.getElementById('concertTitle').value,
+            artistId: state.currentUser.__backendId,
+            artistName: state.currentUser.name,
+            date: document.getElementById('concertDate').value,
+            time: document.getElementById('concertTime').value,
+            venue: document.getElementById('concertVenue').value,
+            price: parseFloat(document.getElementById('concertPrice').value),
+            capacity: parseInt(document.getElementById('concertCapacity').value)
+          };
+          const concert = await createConcert(concertData);
+          if (concert) navigate('artistDashboard');
+        });
+      }
+
+      // Publish Album Form
+      const publishAlbumForm = document.getElementById('publishAlbumForm');
+      if (publishAlbumForm) {
+        publishAlbumForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const albumData = {
+            title: document.getElementById('albumTitle').value,
+            artistId: state.currentUser.__backendId,
+            artistName: state.currentUser.name,
+            songs: document.getElementById('albumSongs').value,
+            genre: document.getElementById('albumGenre').value
+          };
+          const album = await publishAlbum(albumData);
+          if (album) navigate('artistDashboard');
+        });
+      }
+
+      // Add Artist Form
+      const addArtistForm = document.getElementById('addArtistForm');
+      if (addArtistForm) {
+        addArtistForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const artistData = {
+            name: document.getElementById('newArtistName').value,
+            email: document.getElementById('newArtistEmail').value,
+            password: document.getElementById('newArtistPassword').value,
+            genre: document.getElementById('newArtistGenre').value
+          };
+          const artist = await addArtistByAdmin(artistData);
+          if (artist) navigate('adminDashboard');
+        });
+      }
+    }
+
+    // ==================== GLOBAL FUNCTIONS ====================
+    let selectedAttendanceType = null;
+
+    window.navigate = function(view) {
+      state.currentView = view;
+      render();
+    };
+
+    window.logout = function() {
+      state.currentUser = null;
+      state.currentView = 'landing';
+      showNotification('Logged out successfully');
+      render();
+    };
+
+    window.viewConcert = function(concertId) {
+      state.selectedConcert = state.concerts.find(c => c.concertId === concertId);
+      state.currentView = 'concertDetail';
+      render();
+    };
+
+    window.selectAttendance = function(type) {
+      selectedAttendanceType = type;
+      const onlineBtn = document.getElementById('onlineBtn');
+      const offlineBtn = document.getElementById('offlineBtn');
+      const confirmBtn = document.getElementById('confirmBookingBtn');
+      
+      if (onlineBtn && offlineBtn) {
+        onlineBtn.style.borderColor = type === 'online' ? config.primary_color : 'rgba(255,255,255,0.1)';
+        offlineBtn.style.borderColor = type === 'offline' ? config.primary_color : 'rgba(255,255,255,0.1)';
+        onlineBtn.style.background = type === 'online' ? `${config.primary_color}20` : 'transparent';
+        offlineBtn.style.background = type === 'offline' ? `${config.primary_color}20` : 'transparent';
+      }
+      
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      }
+    };
+
+    window.confirmBooking = async function() {
+      if (!selectedAttendanceType || !state.selectedConcert) return;
+      const booking = await bookConcert(state.selectedConcert.concertId, selectedAttendanceType);
+      if (booking) {
+        selectedAttendanceType = null;
+        navigate('myTickets');
+      }
+    };
+
+    window.downloadTicket = function(ticketId) {
+      const booking = state.bookings.find(b => b.ticketId === ticketId);
+      if (!booking) return;
+      
+      // Create ticket content
+      const ticketContent = `
+╔══════════════════════════════════════════╗
+║           🎫 CONCERT TICKET 🎫           ║
+╠══════════════════════════════════════════╣
+║                                          ║
+║  Event: ${booking.concertTitle.padEnd(30)}║
+║  Artist: ${booking.artistName.padEnd(29)}║
+║  Date: ${booking.date.padEnd(31)}║
+║  Venue: ${booking.venue.padEnd(30)}║
+║                                          ║
+║  Ticket ID: ${booking.ticketId.padEnd(26)}║
+║  Type: ${(booking.attendanceType === 'online' ? 'Online' : 'In-Person').padEnd(31)}║
+║  Name: ${booking.userName.padEnd(31)}║
+║                                          ║
+║  Status: ✅ CONFIRMED                    ║
+║                                          ║
+╚══════════════════════════════════════════╝
+      `;
+      
+      const blob = new Blob([ticketContent], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ticket-${ticketId}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      
+      showNotification('Ticket downloaded!');
+    };
+
+    window.toggleFollow = async function(artistId) {
+      if (!state.currentUser) {
+        showNotification('Please login to follow artists', 'error');
+        return;
+      }
+      await followArtist(artistId);
+    };
+
+    window.toggleLiveStatus = async function(concertBackendId) {
+      const concert = state.concerts.find(c => c.__backendId === concertBackendId);
+      if (concert) {
+        await toggleLive(concert);
+      }
+    };
+
+    window.deleteConcertItem = async function(concertBackendId) {
+      const concert = state.concerts.find(c => c.__backendId === concertBackendId);
+      if (concert) {
+        await deleteConcert(concert);
+      }
+    };
+
+    window.deleteArtistItem = async function(artistBackendId) {
+      const artist = state.artists.find(a => a.__backendId === artistBackendId);
+      if (artist) {
+        await deleteArtist(artist);
+      }
+    };
+
+    // ==================== INITIALIZATION ====================
+    async function init() {
+      await initElementSDK();
+      updateStyles();
+      
+      if (window.dataSdk) {
+        const result = await window.dataSdk.init(dataHandler);
+        if (!result.isOk) {
+          console.error('Failed to initialize data SDK');
+          state.isLoading = false;
+        }
+      } else {
+        state.isLoading = false;
+      }
+      
+      render();
+    }
+
+    init();
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9bcdc968d3b2d988',t:'MTc2ODIzMjc4Ny4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
